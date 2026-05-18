@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shopify AI Chatbot Widget</title>
+
+  <!--
+    ============================================================
+    SHOPIFY AI CHATBOT WIDGET
+    ============================================================
+    A lightweight, embeddable chatbot for Shopify stores.
+    Connects to the OpenAI API to answer customer questions
+    about products, shipping, returns, and more.
+
+    HOW IT WORKS:
+    1. The floating button (bottom-right) opens the chat panel.
+    2. The user types a message and presses Send (or Enter).
+    3. The message is sent to OpenAI's Chat Completions API.
+    4. The AI's reply is shown in the chat window.
+
+    IMPORTANT: For production use, do NOT put your OpenAI API
+    key directly in this file. Use a backend proxy. See README.
+    ============================================================
+  -->
+
+  <style>
+    /* ---------- Reset & Base ---------- */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    /* The widget is self-contained so it doesn't break your Shopify theme.
+       All styles are scoped under .ai-chatbot- prefixes. */
+
+    /* ---------- Floating Launcher Button ---------- */
+    .ai-chatbot-launcher {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #5b8def 0%, #3a5bd9 100%);
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(58, 91, 217, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9998;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .ai-chatbot-launcher:hover {
+      transform: scale(1.05);
+      box-shadow: 0 10px 28px rgba(58, 91, 217, 0.45);
+    }
+    .ai-chatbot-launcher svg {
+      width: 28px;
+      height: 28px;
+      fill: white;
+    }
+
+    /* ---------- Chat Panel ---------- */
+    .ai-chatbot-panel {
+      position: fixed;
+      bottom: 100px;
+      right: 24px;
+      width: 360px;
+      max-width: calc(100vw - 48px);
+      height: 520px;
+      max-height: calc(100vh - 140px);
+      background: #ffffff;
+      border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18);
+      display: none;             /* hidden by default; JS toggles this */
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 9999;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .ai-chatbot-panel.open { display: flex; }
+
+    /* ---------- Header ---------- */
+    .ai-chatbot-header {
+      background: linear-gradient(135deg, #5b8def 0%, #3a5bd9 100%);
+      color: white;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ai-chatbot-header h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .ai-chatbot-header p {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      opacity: 0.85;
+    }
+    .ai-chatbot-close {
+      background: transparent;
+      border: none;
+      color: white;
+      font-size: 24px;
+      cursor: pointer;
+      line-height: 1;
+      padding: 0 4px;
+    }
+
+    /* ---------- Messages Area ---------- */
+    .ai-chatbot-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      background: #f7f9fc;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ai-chatbot-message {
+      max-width: 80%;
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.4;
+      word-wrap: break-word;
+    }
+    .ai-chatbot-message.bot {
+      background: white;
+      color: #1a1a1a;
+      align-self: flex-start;
+      border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+    .ai-chatbot-message.user {
+      background: #3a5bd9;
+      color: white;
+      align-self: flex-end;
+      border-bottom-right-radius: 4px;
+    }
+    .ai-chatbot-message.typing {
+      color: #888;
+      font-style: italic;
+    }
+
+    /* ---------- Input Area ---------- */
+    .ai-chatbot-input-area {
+      border-top: 1px solid #e5e7eb;
+      padding: 12px;
+      display: flex;
+      gap: 8px;
+      background: white;
+    }
+    .ai-chatbot-input {
+      flex: 1;
+      border: 1px solid #d1d5db;
+      border-radius: 20px;
+      padding: 10px 14px;
+      font-size: 14px;
+      outline: none;
+      font-family: inherit;
+    }
+    .ai-chatbot-input:focus {
+      border-color: #3a5bd9;
+    }
+    .ai-chatbot-send {
+      background: #3a5bd9;
+      color: white;
+      border: none;
+      border-radius: 20px;
+      padding: 0 18px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+    .ai-chatbot-send:hover { background: #2d49b8; }
+    .ai-chatbot-send:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+
+  <!--
+    ============================================================
+    WIDGET MARKUP
+    ============================================================
+    Copy everything from <!-- WIDGET START --> to <!-- WIDGET END -->
+    into your Shopify theme.liquid file (just before </body>).
+  -->
+
+  <!-- WIDGET START -->
+
+  <!-- Floating launcher button (bottom-right of the page) -->
+  <button class="ai-chatbot-launcher" id="aiChatbotLauncher" aria-label="Open chat">
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+      <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+    </svg>
+  </button>
+
+  <!-- The chat panel (hidden until launcher is clicked) -->
+  <div class="ai-chatbot-panel" id="aiChatbotPanel">
+
+    <!-- Header with title and close button -->
+    <div class="ai-chatbot-header">
+      <div>
+        <h3>Store Assistant</h3>
+        <p>Ask me anything about our products</p>
+      </div>
+      <button class="ai-chatbot-close" id="aiChatbotClose" aria-label="Close chat">&times;</button>
+    </div>
+
+    <!-- Message history appears here -->
+    <div class="ai-chatbot-messages" id="aiChatbotMessages">
+      <!-- Welcome message is added by JS on load -->
+    </div>
+
+    <!-- Input field + send button -->
+    <div class="ai-chatbot-input-area">
+      <input
+        type="text"
+        class="ai-chatbot-input"
+        id="aiChatbotInput"
+        placeholder="Type your question..."
+        autocomplete="off"
+      />
+      <button class="ai-chatbot-send" id="aiChatbotSend">Send</button>
+    </div>
+  </div>
+
+  <!-- Load the configuration file FIRST so settings are available -->
+  <script src="config.js"></script>
+
+  <script>
+    /* ============================================================
+       CHATBOT LOGIC
+       ============================================================
+       This script:
+       - Toggles the chat panel open/closed
+       - Sends user messages to OpenAI
+       - Displays the responses
+
+       Settings come from config.js (CHATBOT_CONFIG object).
+       ============================================================ */
+
+    // Grab references to all the DOM elements we'll use
+    const launcher    = document.getElementById('aiChatbotLauncher');
+    const panel       = document.getElementById('aiChatbotPanel');
+    const closeBtn    = document.getElementById('aiChatbotClose');
+    const messagesEl  = document.getElementById('aiChatbotMessages');
+    const inputEl     = document.getElementById('aiChatbotInput');
+    const sendBtn     = document.getElementById('aiChatbotSend');
+
+    // Conversation history (sent to OpenAI on each request so it has context)
+    // The first message is the "system prompt" that tells the AI how to behave.
+    const conversationHistory = [
+      {
+        role: 'system',
+        content: CHATBOT_CONFIG.systemPrompt
+      }
+    ];
+
+    // ---------- Helper: add a message bubble to the chat ----------
+    function addMessage(text, sender) {
+      const msg = document.createElement('div');
+      msg.classList.add('ai-chatbot-message', sender);
+      msg.textContent = text;
+      messagesEl.appendChild(msg);
+      // Auto-scroll to the bottom so the newest message is visible
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return msg;
+    }
+
+    // ---------- Show welcome message when the widget loads ----------
+    addMessage(CHATBOT_CONFIG.welcomeMessage, 'bot');
+
+    // ---------- Open / close the panel ----------
+    launcher.addEventListener('click', () => {
+      panel.classList.add('open');
+      inputEl.focus();
+    });
+    closeBtn.addEventListener('click', () => {
+      panel.classList.remove('open');
+    });
+
+    // ---------- Send a message ----------
+    async function sendMessage() {
+      const userText = inputEl.value.trim();
+      if (!userText) return;                  // ignore empty messages
+
+      // 1. Show the user's message
+      addMessage(userText, 'user');
+      inputEl.value = '';
+      sendBtn.disabled = true;
+
+      // 2. Save it to history
+      conversationHistory.push({ role: 'user', content: userText });
+
+      // 3. Show a "typing..." indicator while we wait for the AI
+      const typingEl = addMessage('Typing...', 'bot');
+      typingEl.classList.add('typing');
+
+      try {
+        // 4. Call the OpenAI API
+        const response = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            // The API key comes from config.js
+            'Authorization': 'Bearer ' + CHATBOT_CONFIG.openaiApiKey
+          },
+          body: JSON.stringify({
+            model: CHATBOT_CONFIG.model,
+            messages: conversationHistory,
+            max_tokens: CHATBOT_CONFIG.maxTokens,
+            temperature: CHATBOT_CONFIG.temperature
+          })
+        });
+
+        if (!response.ok) {
+          throw new Error('API request failed with status ' + response.status);
+        }
+
+        const data = await response.json();
+        const botReply = data.choices[0].message.content.trim();
+
+        // 5. Replace the "typing..." bubble with the real reply
+        typingEl.classList.remove('typing');
+        typingEl.textContent = botReply;
+
+        // 6. Save the reply to history (so the AI remembers context)
+        conversationHistory.push({ role: 'assistant', content: botReply });
+
+      } catch (error) {
+        console.error('Chatbot error:', error);
+        typingEl.classList.remove('typing');
+        typingEl.textContent = 'Sorry, something went wrong. Please try again later.';
+      } finally {
+        sendBtn.disabled = false;
+        inputEl.focus();
+      }
+    }
+
+    // ---------- Hook up the send button and Enter key ----------
+    sendBtn.addEventListener('click', sendMessage);
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendMessage();
+    });
+  </script>
+
+  <!-- WIDGET END -->
+
+</body>
+</html>
